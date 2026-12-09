@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useState } from "react"
@@ -8,7 +9,7 @@ export default function SearchBar({
 }: {
     onSearch: (county: string, city: string, zip: string) => void
 }) {
-    const [county, setCounty] = useState("Yamhill")
+    const [county, setCounty] = useState("")
     const [city, setCity] = useState("")
     const [zip, setZip] = useState("")
 
@@ -54,6 +55,7 @@ export default function SearchBar({
             <Button
                 variant="contained"
                 sx={{ backgroundColor: "#315638" }}
+                disabled={!county.trim() && !city.trim() && !zip.trim()}
                 onClick={() => onSearch(county, city, zip)}
             >
                 Search

@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server"
 import { supabase } from "../../../lib/supabase"
 import { unstable_cache } from "next/cache"
@@ -28,7 +29,10 @@ const getLeaderboard = unstable_cache(
             let query = supabase
                 .from("properties")
                 .select("id, owner, acres")
-                .eq("county", county)
+
+            if (county) {
+                query = query.ilike("county", county)
+            }
 
             if (city) {
                 query = query.ilike("city", city)
@@ -44,8 +48,14 @@ const getLeaderboard = unstable_cache(
                 .limit(1000)
 
             if (error) {
+                console.error("Leaderboard query failed:", error)
                 throw new Error(error.message)
             }
+
+            console.log("Leaderboard batch:", {
+                lastId,
+                rows: data.length
+            })
 
             properties.push(...data)
 
@@ -55,6 +65,8 @@ const getLeaderboard = unstable_cache(
 
             lastId = data[data.length - 1].id
         }
+
+        console.log("Total matching properties:", properties.length)
 
         const totals: Record<string, {
             acres: number
@@ -94,7 +106,7 @@ const getLeaderboard = unstable_cache(
 
         return owners
     },
-    ["property-leaderboard"],
+    ["property-leaderboard-v2"],
     { revalidate: 86400 }
 )
 
@@ -102,9 +114,18 @@ export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url)
 
-        const county = searchParams.get("county")?.trim() || "Yamhill"
+        const county = searchParams.get("county")?.trim() || ""
         const city = searchParams.get("city")?.trim() || ""
         const zip = searchParams.get("zip")?.trim() || ""
+
+        console.log("Search parameters:", { county, city, zip })
+
+        if (!county && !city && !zip) {
+            return NextResponse.json(
+                { error: "Enter a county, city or ZIP code" },
+                { status: 400 }
+            )
+        }
 
         const owners = await getLeaderboard(county, city, zip)
 
@@ -116,8 +137,11 @@ export async function GET(request: Request) {
             let query = supabase
                 .from("properties")
                 .select("id, owner, acres, geometry")
-                .eq("county", county)
                 .in("owner", owners.map(owner => owner.owner))
+
+            if (county) {
+                query = query.ilike("county", county)
+            }
 
             if (city) {
                 query = query.ilike("city", city)
@@ -133,8 +157,14 @@ export async function GET(request: Request) {
                 .limit(1000)
 
             if (error) {
+                console.error("Geometry query failed:", error)
                 throw new Error(error.message)
             }
+
+            console.log("Geometry batch:", {
+                lastId,
+                rows: data.length
+            })
 
             for (const property of data) {
                 if (!property.geometry) {
@@ -160,6 +190,14 @@ export async function GET(request: Request) {
             lastId = data[data.length - 1].id
         }
 
+        console.log("Final results:", {
+            county,
+            city,
+            zip,
+            owners: owners.length,
+            features: features.length
+        })
+
         return NextResponse.json({
             owners,
             properties: {
@@ -169,7 +207,7 @@ export async function GET(request: Request) {
         })
 
     } catch (error) {
-        console.log(error)
+        console.error("Property API failed:", error)
 
         return NextResponse.json(
             { error: "Failed to load properties" },
